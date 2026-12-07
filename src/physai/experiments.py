@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import subprocess
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -33,7 +34,9 @@ class Protocol:
     inverse_pinn_iters: int
     base_noise: float = 0.01
     base_count: int = 32
-    alpha_true: float = 0.5  # used only to make data and to score; never passed to solvers
+    # Input to the forward FD and PINN solvers. For the inverse problem it is used only to
+    # make observations and to score; it is never passed to the inverse estimators.
+    alpha_true: float = 0.5
     problem: Problem = field(default_factory=Problem)
     pinn: PinnConfig = PINN
     inverse_fd_nx: int = 64
@@ -69,14 +72,23 @@ def eval_grid(p: Protocol):
     return x, t, analytic(x, t, p.alpha_true, p.problem.coeffs)
 
 
+TIMING_SCOPE = {  # what runtime_s covers; the same boundaries for FD and PINN
+    "forward": "solve/training (PINN cumulative incl. setup, excl. earlier checkpoint "
+               "predictions) + evaluation-grid prediction; excludes scoring",
+    "inverse": "estimator setup + optimisation; excludes final field prediction and scoring",
+    "contention": "wall time measured inside parallel worker processes (1 torch thread each); "
+                  "concurrent workers share CPU, memory bandwidth and caches",
+}
+
+
 def fd_forward(p: Protocol, nx):
     xe, te, true = eval_grid(p)
     start = time.perf_counter()
     xg, tg, U = fd_field(p.alpha_true, p.problem, nx)
+    pred = interpolate(xg, tg, U, xe, te)
     seconds = time.perf_counter() - start
-    err = rel_l2(interpolate(xg, tg, U, xe, te), true)
     return [dict(method="FD", seed="", nx=nx, nt=len(tg) - 1, iterations="",
-                 field_rel_l2=err, runtime_s=seconds)]
+                 field_rel_l2=rel_l2(pred, true), runtime_s=seconds)]
 
 
 def pinn_forward(p: Protocol, seed):
@@ -84,8 +96,11 @@ def pinn_forward(p: Protocol, seed):
     rows = []
 
     def record(it, seconds, predict, _alpha):
+        start = time.perf_counter()
+        pred = predict(xe, te)
+        seconds += time.perf_counter() - start
         rows.append(dict(method="PINN", seed=seed, nx="", nt="", iterations=it,
-                         field_rel_l2=rel_l2(predict(xe, te), true), runtime_s=seconds))
+                         field_rel_l2=rel_l2(pred, true), runtime_s=seconds))
 
     train_pinn(p.problem, p.pinn, max(p.pinn_budgets), seed, alpha=p.alpha_true,
                checkpoints=p.pinn_budgets, on_checkpoint=record)
@@ -97,7 +112,7 @@ def inverse(p: Protocol, method, seed, n_obs, noise):
     x, t, u, z = make_observations(p.problem, p.alpha_true, seed, max(p.obs_counts))
     data = (x[:n_obs], t[:n_obs], u[:n_obs] + noise * z[:n_obs])
     xe, te, true = eval_grid(p)
-    start = time.perf_counter()
+    start = time.perf_counter()  # runtime_s: estimator setup + optimisation only (TIMING_SCOPE)
     if method == "FD":
         alpha_hat, cost = fd_inverse(p.problem, data, p.inverse_fd_nx)
         seconds = time.perf_counter() - start
@@ -127,6 +142,20 @@ def _run(job):
     return kind, TASKS[kind](p, *args)
 
 
+def cpu_model():
+    """CPU brand string (macOS sysctl, Linux /proc/cpuinfo), else platform.processor()."""
+    try:
+        if sys.platform == "darwin":
+            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                                  text=True, check=True).stdout.strip()
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return platform.processor() or "unknown"
+
+
 def write_csv(path, rows):
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -153,11 +182,11 @@ def run(p: Protocol, out: Path, workers=None):
     meta = dict(
         protocol=p.name, protocol_sha256=p.sha256(), started_utc=started.isoformat(),
         wall_time_s=time.perf_counter() - t0, workers=workers, torch_threads_per_worker=1,
-        sum_run_runtime_s=sum(r["runtime_s"] for r in forward + results["inverse"]),
         n_forward_rows=len(forward), n_inverse_rows=len(results["inverse"]),
         python=sys.version.split()[0], platform=platform.platform(), machine=platform.machine(),
+        cpu_model=cpu_model(), logical_cpus=os.cpu_count(),
         versions={k: version(k) for k in ("physai", "numpy", "scipy", "torch", "matplotlib")},
-        note="runtime_s is solver time per run measured inside parallel workers (CPU only)",
+        runtime_scope=TIMING_SCOPE,
     )
     (out / "metadata.json").write_text(json.dumps(meta, indent=2))
     return meta

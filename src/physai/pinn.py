@@ -53,8 +53,11 @@ def train_pinn(problem: Problem, cfg: PinnConfig, iters, seed, *, alpha=None, da
     Forward: pass a known `alpha`. Inverse: pass `data=(x, t, y)`; alpha is then learned as
     lo + (hi - lo) * sigmoid(theta), starting at the midpoint of the prior bounds.
     `on_checkpoint(iteration, train_seconds, predict, alpha)` is called at each checkpoint.
+    train_seconds is cumulative wall time from the start of this call (model and collocation
+    setup included) excluding time spent inside earlier checkpoint callbacks.
     Returns (predict, alpha_hat, train_seconds, final_loss).
     """
+    start, paused = time.perf_counter(), 0.0
     torch.manual_seed(seed)
     gen = torch.Generator().manual_seed(seed)
     model = HardPinn(problem, cfg).double()
@@ -78,9 +81,8 @@ def train_pinn(problem: Problem, cfg: PinnConfig, iters, seed, *, alpha=None, da
             u = model(_col(x), _col(t) / problem.t_final)
         return u.numpy().reshape(np.shape(x))
 
-    seconds, checkpoints = 0.0, set(checkpoints)
+    checkpoints = set(checkpoints)
     for it in range(1, iters + 1):
-        start = time.perf_counter()
         opt.zero_grad()
         u = model(xc, tc)
         u_tau, u_x = torch.autograd.grad(u.sum(), (tc, xc), create_graph=True)
@@ -94,7 +96,8 @@ def train_pinn(problem: Problem, cfg: PinnConfig, iters, seed, *, alpha=None, da
             theta.grad = None  # Adam skips parameters without gradients
         opt.step()
         sched.step()
-        seconds += time.perf_counter() - start
         if on_checkpoint and it in checkpoints:
-            on_checkpoint(it, seconds, predict, get_alpha().item())
-    return predict, get_alpha().item(), seconds, loss.item()
+            pause = time.perf_counter()
+            on_checkpoint(it, pause - start - paused, predict, get_alpha().item())
+            paused += time.perf_counter() - pause
+    return predict, get_alpha().item(), time.perf_counter() - start - paused, loss.item()

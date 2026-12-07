@@ -120,7 +120,7 @@ def plot_runtime(inv, out):
         ax.hlines(np.median(v), i - 0.25, i + 0.25, color="#191919", lw=2)
         ax.annotate(f"median {np.median(v):.2f} s", (i + 0.28, np.median(v)), va="center")
     ax.set_xticks(range(len(STYLE)), list(STYLE))
-    ax.set(yscale="log", xlim=(-0.5, 2.1), ylabel="solver wall time per run (s)",
+    ax.set(yscale="log", xlim=(-0.5, 2.1), ylabel="estimator wall time per run (s)",
            title="Inverse runtime per run (all conditions)")
     fig.savefig(out / "runtime.png")
     plt.close(fig)
@@ -151,10 +151,23 @@ def make_report(out: Path):
     text = f"""# PhysAI results ({meta['protocol']} protocol)
 
 Generated from the CSVs in this folder. Protocol SHA-256 `{meta['protocol_sha256']}`;
-wall time {meta['wall_time_s']:.1f} s on {meta['workers']} workers; torch {meta['versions']['torch']},
-Python {meta['python']}, {meta['machine']}. True alpha = {proto['alpha_true']} (used only for data and scoring),
-prior bounds {proto['problem']['alpha_bounds']}, seeds {proto['seeds']}.
+wall time {meta['wall_time_s']:.1f} s with {meta['workers']} parallel worker processes
+(1 torch thread each); host CPU {meta['cpu_model']} ({meta['logical_cpus']} logical CPUs, {meta['machine']});
+torch {meta['versions']['torch']}, Python {meta['python']}.
+True alpha = {proto['alpha_true']}: an input to both forward solvers (FD and PINN); in the inverse
+problem it is used only to synthesise observations and to score, never passed to either estimator.
+Prior bounds {proto['problem']['alpha_bounds']}, seeds {proto['seeds']}.
 Statistics across seeds: median [q25, q75]. Interpretation is left to the reviewer.
+
+**Timing scope (`runtime_s`).** Forward: {meta['runtime_scope']['forward']}.
+Inverse: {meta['runtime_scope']['inverse']}. Contention: {meta['runtime_scope']['contention']},
+so per-run times are indicative, not isolated benchmarks.
+
+**Development tuning disclosure.** The PINN settings (learning rate, lr milestone, data weight,
+alpha warm-up, network size, collocation count) and the FD inverse settings (grid nx, scan size)
+were chosen during development from pilot runs on this same problem, the same true alpha, and
+seeds and conditions that overlap the showcased protocol. There is no separate tuning split, so
+this is not a held-out method comparison; treat the results as in-sample for both methods.
 
 ## Forward problem
 
@@ -171,7 +184,7 @@ FTCS observed order (least-squares slope over nx = {[int(r['nx']) for r in fd]})
 {_table(pick(isum, 'alpha_rel_err'), ('method', 'n_obs', 'noise', 'n', 'median', 'q25', 'q75', 'max'))}
 ### Relative field L2 error (held-out grid)
 {_table(pick(isum, 'field_rel_l2'), ('method', 'n_obs', 'noise', 'n', 'median', 'q25', 'q75', 'max'))}
-### Solver runtime (s)
+### Inverse estimator runtime (s): setup + optimisation, see timing scope
 
 ![runtime](runtime.png)
 

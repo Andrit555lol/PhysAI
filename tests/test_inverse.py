@@ -2,9 +2,10 @@ import dataclasses
 
 import numpy as np
 import pytest
+from scipy.optimize import OptimizeResult
 
 from physai.experiments import PROTOCOLS, Protocol, inverse
-from physai.heat import Problem
+from physai.heat import Problem, fd_field, interpolate
 from physai.inverse import fd_inverse, make_observations
 from physai.pinn import PinnConfig, train_pinn
 
@@ -28,6 +29,28 @@ def test_fd_inverse_respects_bounds():
     tight = dataclasses.replace(P, alpha_bounds=(0.2, 1.0))
     alpha_hat, _ = fd_inverse(tight, (x, t, u))
     assert 0.2 <= alpha_hat <= 1.0
+
+
+def _fd_data(problem, alpha, n=16):
+    """Observations from the FD model itself, so the misfit is exactly zero at `alpha`."""
+    x, t, _, _ = make_observations(problem, 0.5, seed=0, n_max=n)
+    return x, t, interpolate(*fd_field(alpha, problem, 64), x, t)
+
+
+@pytest.mark.parametrize("bound", [0, 1])
+def test_fd_inverse_returns_exact_bound_optimum(bound):
+    tight = dataclasses.replace(P, alpha_bounds=(0.2, 1.0))
+    edge = tight.alpha_bounds[bound]
+    alpha_hat, _ = fd_inverse(tight, _fd_data(tight, edge))
+    assert alpha_hat == edge  # bounded Brent alone stops strictly inside the bracket
+
+
+def test_fd_inverse_falls_back_to_scan_when_refinement_fails(monkeypatch):
+    failed = OptimizeResult(x=0.9, fun=np.inf, success=False)
+    monkeypatch.setattr("physai.inverse.minimize_scalar", lambda *a, **k: failed)
+    tight = dataclasses.replace(P, alpha_bounds=(0.2, 1.0))
+    alpha_hat, _ = fd_inverse(tight, _fd_data(tight, 0.2), n_scan=5)
+    assert alpha_hat == 0.2
 
 
 def test_observations_are_paired_and_nested():

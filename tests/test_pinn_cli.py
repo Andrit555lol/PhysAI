@@ -1,8 +1,10 @@
 import csv
 import dataclasses
 import json
+import time
 
 import numpy as np
+import pytest
 
 from physai.cli import main
 from physai.experiments import PROTOCOLS
@@ -41,3 +43,25 @@ def test_cli_end_to_end_tiny(tmp_path, monkeypatch):
     assert len(rows) == 2 * len(tiny.conditions())  # one paired run per method
     meta = json.loads((tmp_path / "metadata.json").read_text())
     assert meta["protocol_sha256"] == tiny.sha256() and "torch" in meta["versions"]
+    assert "sum_run_runtime_s" not in meta and meta["cpu_model"] and meta["logical_cpus"] >= 1
+    assert set(meta["runtime_scope"]) == {"forward", "inverse", "contention"}
+    report = (tmp_path / "report.md").read_text()
+    assert "input to both forward solvers" in report and "not a held-out method comparison" in report
+    pinn = [r for r in csv.DictReader(open(tmp_path / "forward_runs.csv")) if r["method"] == "PINN"]
+    assert float(pinn[0]["runtime_s"]) < float(pinn[1]["runtime_s"])  # cumulative per checkpoint
+
+
+@pytest.mark.parametrize("bad", ["0", "-2", "x"])
+def test_cli_rejects_non_positive_workers(bad, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["run", "--quick", "--workers", bad])
+    assert exc.value.code == 2 and "must be a positive integer" in capsys.readouterr().err
+
+
+def test_pinn_seconds_exclude_checkpoint_callbacks():
+    def slow(*_):
+        time.sleep(0.2)
+
+    *_, seconds, _ = train_pinn(P, PinnConfig(n_collocation=16), 3, seed=0, alpha=0.5,
+                                checkpoints=(1, 2), on_checkpoint=slow)
+    assert 0 < seconds < 0.2
