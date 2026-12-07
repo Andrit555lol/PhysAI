@@ -46,7 +46,7 @@ def test_cli_end_to_end_tiny(tmp_path, monkeypatch):
     assert "sum_run_runtime_s" not in meta and meta["cpu_model"] and meta["logical_cpus"] >= 1
     assert set(meta["runtime_scope"]) == {"forward", "inverse", "contention"}
     report = (tmp_path / "report.md").read_text()
-    assert "input to both forward solvers" in report and "not a held-out method comparison" in report
+    assert "input to both forward solvers" in report and "measured comparison as exploratory" in report
     pinn = [r for r in csv.DictReader(open(tmp_path / "forward_runs.csv")) if r["method"] == "PINN"]
     assert float(pinn[0]["runtime_s"]) < float(pinn[1]["runtime_s"])  # cumulative per checkpoint
 

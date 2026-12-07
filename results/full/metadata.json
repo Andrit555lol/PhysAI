@@ -1,0 +1,27 @@
+{
+  "protocol": "full",
+  "protocol_sha256": "159705147e3bafb8c830ad39c0566c79f103eb2a595f60c6986a459b8ac49d27",
+  "started_utc": "2026-12-07T02:21:40.954433+00:00",
+  "wall_time_s": 198.93846524995752,
+  "workers": 8,
+  "torch_threads_per_worker": 1,
+  "n_forward_rows": 31,
+  "n_inverse_rows": 70,
+  "python": "3.12.16",
+  "platform": "macOS-27.0-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpu_model": "Apple M5 Max",
+  "logical_cpus": 18,
+  "versions": {
+    "physai": "0.1.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "torch": "2.15.0",
+    "matplotlib": "3.11.2"
+  },
+  "runtime_scope": {
+    "forward": "solve/training (PINN cumulative incl. setup, excl. earlier checkpoint predictions) + evaluation-grid prediction; excludes scoring",
+    "inverse": "estimator setup + optimisation; excludes final field prediction and scoring",
+    "contention": "wall time measured inside parallel worker processes (1 torch thread each); concurrent workers share CPU, memory bandwidth and caches"
+  }
+}

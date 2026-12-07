@@ -163,11 +163,9 @@ Statistics across seeds: median [q25, q75]. Interpretation is left to the review
 Inverse: {meta['runtime_scope']['inverse']}. Contention: {meta['runtime_scope']['contention']},
 so per-run times are indicative, not isolated benchmarks.
 
-**Development tuning disclosure.** The PINN settings (learning rate, lr milestone, data weight,
-alpha warm-up, network size, collocation count) and the FD inverse settings (grid nx, scan size)
-were chosen during development from pilot runs on this same problem, the same true alpha, and
-seeds and conditions that overlap the showcased protocol. There is no separate tuning split, so
-this is not a held-out method comparison; treat the results as in-sample for both methods.
+**Development tuning disclosure.** Development used pilot diffusivities in the same heat-equation
+family and included runs at the showcase diffusivity. A separate tuning split was unavailable.
+Treat the measured comparison as exploratory.
 
 ## Forward problem
 

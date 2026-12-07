@@ -1,0 +1,67 @@
+{
+  "alpha_true": 0.5,
+  "base_count": 32,
+  "base_noise": 0.01,
+  "eval_nt": 40,
+  "eval_nx": 101,
+  "fd_nx": [
+    8,
+    16,
+    32,
+    64,
+    128,
+    256
+  ],
+  "inverse_fd_nx": 64,
+  "inverse_pinn_iters": 4000,
+  "name": "full",
+  "noise_levels": [
+    0.0,
+    0.01,
+    0.03,
+    0.1
+  ],
+  "obs_counts": [
+    8,
+    16,
+    32,
+    64
+  ],
+  "pinn": {
+    "alpha_warmup": 1000,
+    "data_weight": 10.0,
+    "depth": 3,
+    "lr": 0.01,
+    "lr_milestones": [
+      3000
+    ],
+    "n_collocation": 1000,
+    "width": 32
+  },
+  "pinn_budgets": [
+    250,
+    500,
+    1000,
+    2000,
+    4000
+  ],
+  "problem": {
+    "alpha_bounds": [
+      0.1,
+      2.0
+    ],
+    "coeffs": [
+      1.0,
+      0.5,
+      0.25
+    ],
+    "t_final": 0.2
+  },
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ]
+}
